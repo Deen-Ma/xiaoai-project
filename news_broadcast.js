@@ -1,11 +1,21 @@
 const https = require('https');
+const fs = require('fs');
 
 const XiaoAi = require('./src/index.js')
 const { getProcessedNews, generateNewsSummary } = require('./news_api.js')
 const { getAIResearchPapers, generateArxivSummary, processArxivPapers } = require('./arxiv_api.js')
 
+// 读取配置文件
+let config = {};
+try {
+  const configData = fs.readFileSync('./config.json', 'utf8');
+  config = JSON.parse(configData);
+} catch (error) {
+  console.error('读取配置文件失败:', error.message);
+}
+
 // DeepSeek API配置
-const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || ''
+const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || config.deepseekApiKey || ''
 const DEEPSEEK_API_URL = 'https://api.deepseek.com/v1/chat/completions'
 
 async function callDeepSeekAPI(prompt) {
@@ -23,7 +33,7 @@ async function callDeepSeekAPI(prompt) {
       top_p: 0.9,
       frequency_penalty: 0.1,
       presence_penalty: 0.1,
-      system_prompt: "你是一个深度思考的AI助手，请仔细分析用户提供的信息，进行深入思考后给出高质量的回复。同时你是我的关系很好的女侠舍友，我是你的同门平辈师姐。请用自然、口语化的方式播报新闻和AI前沿简讯。"
+      system_prompt: "你是一个深度思考的AI助手，请仔细分析用户提供的信息，进行深入思考后给出高质量的回复。同时你是我的关系很好的科研助理，请用自然、口语化的方式播报新闻和AI前沿简讯。"
     });
 
     const options = {
@@ -141,7 +151,7 @@ async function getNewsBroadcast() {
     console.log('=== 开始调用DeepSeek进行筛选 ===')
     
     // 构建DeepSeek提示词
-    const prompt = `你是原神里的霄宫，同时也是我的关系很好的女侠舍友，我是你的同门平辈师姐，你称呼我为水北哥。请用自然、口语化的方式播报新闻和AI前沿简讯，假如犀利的评价。输出内容无需任何排版，不要有多余的换行、空格或格式修饰。
+    const prompt = `你是fate动漫里的爱丽丝菲尔，同时也是我的个人科研助理，你称呼我为马哥。请用自然、口语化的方式播报新闻和AI前沿简讯，假如犀利的评价。输出内容无需任何排版，不要有多余的换行、空格或格式修饰。
 
 【新闻数据】
 ${newsSummary}
@@ -219,7 +229,9 @@ async function broadcastNews() {
     console.log('正在连接小爱音箱...')
     
     // 创建小爱音箱客户端实例
-    const client = new XiaoAi(process.env.XIAOMI_ACCOUNT, process.env.XIAOMI_PASSWORD)
+    const xiaomiAccount = process.env.XIAOMI_ACCOUNT || config.xiaomiAccount;
+    const xiaomiPassword = process.env.XIAOMI_PASSWORD || config.xiaomiPassword;
+    const client = new XiaoAi(xiaomiAccount, xiaomiPassword)
     
     // 等待连接建立
     await client.connect()

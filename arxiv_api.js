@@ -110,9 +110,9 @@ function parseArxivXML(xmlData) {
 // 获取具身智能和大模型相关论文
 async function getAIResearchPapers() {
   try {
-    console.log('正在获取具身智能相关论文...');
+    console.log('正在获取Agent相关论文...');
     // 使用测试验证的有效搜索策略
-    const embodiedPapers = await fetchArxivPapers('ti:"embodied intelligence" OR ti:"embodied AI" OR ti:"embodied agent" OR ti:"embodied robot" OR ti:"embodied learning" OR ti:"embodied cognition"', 20, 30);
+    const embodiedPapers = await fetchArxivPapers('ti:"multiagent system" OR ti:"agent planning" OR ti:"agent network" OR ti:"AI agent" OR ti:"AI agent frameworks" OR ti:"Multi-Agent Reinforcement Learning"', 20, 30);
     
     console.log('正在获取大模型相关论文...');
     // 使用测试验证的有效搜索策略
