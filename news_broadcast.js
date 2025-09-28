@@ -3,7 +3,7 @@ const fs = require('fs');
 
 const XiaoAi = require('./src/index.js')
 const { getProcessedNews, generateNewsSummary } = require('./news_api.js')
-const { getAIResearchPapers, generateArxivSummary, processArxivPapers } = require('./arxiv_api.js')
+const { getAIResearchPapers, generateArxivSummary, processArxivPapers, savePapersToJson, generatePapersMarkdown } = require('./arxiv_api.js')
 
 // 读取配置文件
 let config = {};
@@ -135,10 +135,17 @@ async function getNewsBroadcast() {
     
     // 获取arXiv论文数据
     const arxivPapers = await getAIResearchPapers()
-    
+
+    // 保存论文信息到文件
+    if (arxivPapers.length > 0) {
+      const jsonPath = savePapersToJson(arxivPapers)
+      const mdPath = await generatePapersMarkdown(arxivPapers)
+      console.log(`论文文档已保存: JSON-${jsonPath}, Markdown-${mdPath}`)
+    }
+
     // 生成新闻摘要
     const newsSummary = generateNewsSummary(newsList)
-    
+
     // 生成arXiv摘要
     const arxivSummary = generateArxivSummary(arxivPapers)
     

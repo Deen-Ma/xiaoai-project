@@ -1,7 +1,15 @@
 const https = require('https');
+const fs = require('fs');
+const path = require('path');
 
 // arXiv API配置
 const ARXIV_API_BASE = 'https://export.arxiv.org/api/query';
+
+// 确保输出目录存在
+const outputDir = path.join(__dirname, 'papers');
+if (!fs.existsSync(outputDir)) {
+  fs.mkdirSync(outputDir, { recursive: true });
+}
 
 // 获取arXiv论文
 async function fetchArxivPapers(query, maxResults = 10, daysBack = 7) {
@@ -92,14 +100,25 @@ function parseArxivXML(xmlData) {
     // 提取论文ID
     const idMatch = entry.match(/<id>([^<]+)<\/id>/);
     const id = idMatch ? idMatch[1] : '';
-    
+
+    // 提取PDF链接
+    const pdfLinkMatch = entry.match(/<link[^>]*title="pdf"[^>]*href="([^"]+)"/);
+    const pdfLink = pdfLinkMatch ? pdfLinkMatch[1].replace(/&amp;/g, '&') : '';
+
+    // 提取arXiv ID（用于构建链接）
+    const arxivIdMatch = id.match(/arxiv\.org\/abs\/(\d+\.\d+)/);
+    const arxivId = arxivIdMatch ? arxivIdMatch[1] : '';
+
     if (title && summary) {
       papers.push({
         title: title,
         summary: summary,
         authors: authors,
         published: published,
-        id: id
+        id: id,
+        arxivId: arxivId,
+        pdfLink: pdfLink,
+        arxivLink: `https://arxiv.org/abs/${arxivId}`
       });
     }
   }
@@ -156,8 +175,169 @@ function processArxivPapers(papers) {
   }));
 }
 
+// 保存论文信息到JSON文件
+function savePapersToJson(papers) {
+  try {
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD格式
+    const fileName = `papers_${today}.json`;
+    const filePath = path.join(outputDir, fileName);
+
+    const papersData = {
+      date: today,
+      totalPapers: papers.length,
+      papers: papers.map(paper => ({
+        title: paper.title,
+        authors: paper.authors,
+        published: paper.published.substring(0, 10),
+        arxivId: paper.arxivId,
+        summary: paper.summary,
+        arxivLink: paper.arxivLink,
+        pdfLink: paper.pdfLink,
+        id: paper.id
+      }))
+    };
+
+    fs.writeFileSync(filePath, JSON.stringify(papersData, null, 2), 'utf8');
+    console.log(`论文信息已保存到: ${filePath}`);
+    return filePath;
+  } catch (error) {
+    console.error('保存论文信息失败:', error.message);
+    return null;
+  }
+}
+
+// 翻译英文摘要为中文
+async function translateAbstract(englishAbstract) {
+  try {
+    // 读取配置文件获取DeepSeek API密钥
+    const config = {};
+    try {
+      const configData = fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8');
+      Object.assign(config, JSON.parse(configData));
+    } catch (error) {
+      console.error('读取配置文件失败:', error.message);
+    }
+
+    const DEEPSEEK_API_KEY = process.env.DEEPSEEK_API_KEY || config.deepseekApiKey || '';
+
+    if (!DEEPSEEK_API_KEY) {
+      console.warn('未找到DeepSeek API密钥，跳过翻译');
+      return englishAbstract;
+    }
+
+    const postData = JSON.stringify({
+      model: 'deepseek-chat',
+      messages: [
+        {
+          role: 'user',
+          content: `请将以下英文论文摘要翻译成中文，保持专业性和准确性，不要添加任何解释或额外内容：
+
+${englishAbstract}`
+        }
+      ],
+      max_tokens: 2000,
+      temperature: 0.3,
+      top_p: 0.9
+    });
+
+    const options = {
+      hostname: 'api.deepseek.com',
+      port: 443,
+      path: '/v1/chat/completions',
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${DEEPSEEK_API_KEY}`,
+        'Content-Length': Buffer.byteLength(postData)
+      }
+    };
+
+    return new Promise((resolve, reject) => {
+      const req = https.request(options, (res) => {
+        let data = '';
+
+        res.on('data', (chunk) => {
+          data += chunk;
+        });
+
+        res.on('end', () => {
+          try {
+            const result = JSON.parse(data);
+            if (result.choices && result.choices[0]) {
+              resolve(result.choices[0].message.content.trim());
+            } else {
+              reject(new Error('翻译API返回格式错误'));
+            }
+          } catch (error) {
+            reject(new Error(`翻译响应解析失败: ${error.message}`));
+          }
+        });
+      });
+
+      req.on('error', (error) => {
+        console.warn('翻译请求失败:', error.message);
+        resolve(englishAbstract); // 翻译失败时返回原文
+      });
+
+      req.write(postData);
+      req.end();
+    });
+  } catch (error) {
+    console.warn('翻译过程出错:', error.message);
+    return englishAbstract; // 出错时返回原文
+  }
+}
+
+// 生成Markdown文档（包含中英文摘要）
+async function generatePapersMarkdown(papers) {
+  try {
+    const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD格式
+    const fileName = `AI论文摘要_${today}.md`;
+    const filePath = path.join(outputDir, fileName);
+
+    let markdown = `# AI研究论文摘要\n\n`;
+    markdown += `**生成日期**: ${today}\n`;
+    markdown += `**论文总数**: ${papers.length}\n`;
+    markdown += `**说明**: 包含英文原文摘要和中文翻译摘要\n\n`;
+    markdown += `---\n\n`;
+
+    console.log('开始翻译论文摘要...');
+
+    for (let i = 0; i < papers.length; i++) {
+      const paper = papers[i];
+
+      markdown += `## ${i + 1}. ${paper.title}\n\n`;
+      markdown += `**作者**: ${paper.authors.slice(0, 5).join(', ')}${paper.authors.length > 5 ? ' 等' : ''}\n\n`;
+      markdown += `**发布日期**: ${paper.published.substring(0, 10)}\n\n`;
+      markdown += `**arXiv链接**: [${paper.arxivId}](${paper.arxivLink})\n\n`;
+      markdown += `**PDF链接**: [下载PDF](${paper.pdfLink})\n\n`;
+
+      // 英文摘要
+      markdown += `### 📑 English Abstract\n\n`;
+      markdown += `${paper.summary}\n\n`;
+
+      // 中文翻译摘要
+      console.log(`翻译第 ${i + 1}/${papers.length} 篇论文摘要...`);
+      const chineseSummary = await translateAbstract(paper.summary);
+      markdown += `### 📝 中文摘要\n\n`;
+      markdown += `${chineseSummary}\n\n`;
+
+      markdown += `---\n\n`;
+    }
+
+    fs.writeFileSync(filePath, markdown, 'utf8');
+    console.log(`Markdown文档已生成: ${filePath}`);
+    return filePath;
+  } catch (error) {
+    console.error('生成Markdown文档失败:', error.message);
+    return null;
+  }
+}
+
 module.exports = {
   getAIResearchPapers,
   generateArxivSummary,
-  processArxivPapers
+  processArxivPapers,
+  savePapersToJson,
+  generatePapersMarkdown
 }; 
